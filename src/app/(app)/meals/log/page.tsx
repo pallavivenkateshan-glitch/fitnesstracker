@@ -27,7 +27,7 @@ export default async function LogMealPage() {
     <div className="max-w-2xl mx-auto px-4 py-6">
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-white">Log a Meal</h1>
-        <p className="text-gray-500 text-sm mt-1">Upload a photo or enter details manually</p>
+        <p className="text-gray-500 text-sm mt-1">Describe it, upload a photo, or enter details manually</p>
       </div>
       <MealForm
         defaultType={defaultType}

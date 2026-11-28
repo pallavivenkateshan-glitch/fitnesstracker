@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useRef } from 'react'
+import { useState, useRef, useSyncExternalStore } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import {
@@ -12,8 +12,10 @@ import {
   X,
   Loader2,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  Sparkles
 } from 'lucide-react'
+import { format, parseISO } from 'date-fns'
 import type { MealType, MealLibraryItem } from '@/lib/types'
 
 const MAX_PHOTOS = 2
@@ -45,6 +47,32 @@ function shrinkImage(dataUrl: string, maxSide = 1280): Promise<string> {
   })
 }
 
+// Time of day given to backdated meals, so they sort in a sensible order
+const defaultHours: Record<MealType, number> = {
+  breakfast: 8,
+  lunch: 13,
+  snack: 16,
+  dinner: 20,
+}
+
+const toDateInput = (date: Date) => format(date, 'yyyy-MM-dd')
+const noopSubscribe = () => () => {}
+
+// Returns undefined when an edited meal's date is unchanged, so its timestamp is left alone
+function resolveLoggedAt(date: string, type: MealType, originalLoggedAt?: string) {
+  const now = new Date()
+  if (originalLoggedAt) {
+    const original = parseISO(originalLoggedAt)
+    if (date === toDateInput(original)) return undefined
+    const [y, m, d] = date.split('-').map(Number)
+    original.setFullYear(y, m - 1, d)
+    return original.toISOString()
+  }
+  if (date === toDateInput(now)) return now.toISOString()
+  const [y, m, d] = date.split('-').map(Number)
+  return new Date(y, m - 1, d, defaultHours[type]).toISOString()
+}
+
 interface Props {
   defaultType: MealType
   libraryMeals: MealLibraryItem[]
@@ -58,6 +86,7 @@ interface Props {
     carbs: number
     fat: number
     notes?: string
+    logged_at: string
   }
 }
 
@@ -73,6 +102,16 @@ export default function MealForm({ defaultType, libraryMeals, userId, initialMea
   const [carbs, setCarbs] = useState(initialMeal?.carbs?.toString() ?? '')
   const [fat, setFat] = useState(initialMeal?.fat?.toString() ?? '')
   const [notes, setNotes] = useState(initialMeal?.notes ?? '')
+  // Read the date in the browser so it follows the user's timezone, not the server's
+  const today = useSyncExternalStore(noopSubscribe, () => toDateInput(new Date()), () => '')
+  const originalDate = useSyncExternalStore(
+    noopSubscribe,
+    () => (initialMeal ? toDateInput(parseISO(initialMeal.logged_at)) : ''),
+    () => ''
+  )
+  const [pickedDate, setPickedDate] = useState<string | null>(null)
+  const mealDate = pickedDate ?? (initialMeal ? originalDate : today)
+  const [description, setDescription] = useState('')
   const [saveToLibrary, setSaveToLibrary] = useState(false)
   const [photoFiles, setPhotoFiles] = useState<File[]>([])
   const [photoPreviews, setPhotoPreviews] = useState<string[]>([])
@@ -129,7 +168,7 @@ export default function MealForm({ defaultType, libraryMeals, userId, initialMea
   }
 
   async function analyzePhoto(note?: string) {
-    if (photoPreviews.length === 0) return
+    if (photoPreviews.length === 0 && !description.trim()) return
     setAiAnalyzing(true)
     setAiError('')
 
@@ -142,7 +181,7 @@ export default function MealForm({ defaultType, libraryMeals, userId, initialMea
             base64: p.split(',')[1],
             mimeType: p.startsWith('data:image/jpeg') ? 'image/jpeg' : (p.match(/^data:([^;]+)/)?.[1] ?? 'image/jpeg'),
           })),
-          note: note ?? '',
+          note: [description.trim(), note?.trim()].filter(Boolean).join('. '),
         }),
       })
 
@@ -164,7 +203,7 @@ export default function MealForm({ defaultType, libraryMeals, userId, initialMea
         setAiAssumptions(data.assumptions ?? '')
       }
     } catch {
-      setAiError('Failed to analyze photo. Please enter values manually.')
+      setAiError('Failed to analyze meal. Please enter values manually.')
     } finally {
       setAiAnalyzing(false)
     }
@@ -234,6 +273,9 @@ export default function MealForm({ defaultType, libraryMeals, userId, initialMea
     e.preventDefault()
     if (!name) { setError('Please enter a meal name'); return }
 
+    if (!mealDate) { setError('Please choose a date'); return }
+    if (mealDate > today) { setError('The date cannot be in the future'); return }
+
     setSaving(true)
     setError('')
 
@@ -255,6 +297,8 @@ export default function MealForm({ defaultType, libraryMeals, userId, initialMea
       }
     }
 
+    const loggedAt = resolveLoggedAt(mealDate, mealType, initialMeal?.logged_at)
+
     const mealData = {
       user_id: userId,
       name,
@@ -267,7 +311,7 @@ export default function MealForm({ defaultType, libraryMeals, userId, initialMea
       // Only overwrite stored photos when new ones were chosen (keeps existing photos on edit)
       ...(photoUrls.length > 0 ? { photo_url: photoUrls[0], photo_urls: photoUrls } : {}),
       ai_assumptions: aiAssumptions || null,
-      logged_at: new Date().toISOString(),
+      ...(loggedAt ? { logged_at: loggedAt } : {}),
     }
 
     if (initialMeal?.id) {
@@ -324,6 +368,19 @@ export default function MealForm({ defaultType, libraryMeals, userId, initialMea
         </div>
       </div>
 
+      {/* Date */}
+      <div>
+        <label htmlFor="meal-date" className="block text-sm font-medium text-gray-400 mb-2">Date</label>
+        <input
+          id="meal-date"
+          type="date"
+          value={mealDate}
+          max={today}
+          onChange={(e) => setPickedDate(e.target.value)}
+          className="w-full bg-gray-900 border border-gray-800 rounded-xl px-4 py-3 text-white [color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
+        />
+      </div>
+
       {/* Saved meals from library */}
       {filteredLibrary.length > 0 && (
         <div className="bg-gray-900 border border-gray-800 rounded-2xl overflow-hidden">
@@ -362,6 +419,32 @@ export default function MealForm({ defaultType, libraryMeals, userId, initialMea
         </div>
       )}
 
+      {/* Describe the meal */}
+      {!initialMeal && (
+        <div className="bg-gray-900 border border-gray-800 rounded-2xl p-4 space-y-3">
+          <label htmlFor="meal-description" className="block text-sm font-medium text-gray-400">
+            Describe your meal (AI will estimate macros)
+          </label>
+          <textarea
+            id="meal-description"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="e.g. 2 rotis, 1 bowl dal, 100g paneer sabzi"
+            rows={3}
+            className="w-full bg-gray-950 border border-gray-800 rounded-xl px-4 py-3 text-white placeholder-gray-600 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent resize-none"
+          />
+          <button
+            type="button"
+            onClick={() => analyzePhoto()}
+            disabled={aiAnalyzing || !description.trim()}
+            className="flex items-center gap-2 text-sm bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-white rounded-xl px-3 py-2 cursor-pointer disabled:cursor-not-allowed"
+          >
+            {aiAnalyzing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+            {aiAnalyzing ? 'Analyzing…' : 'Generate macros'}
+          </button>
+        </div>
+      )}
+
       {/* Photo upload */}
       <div className="bg-gray-900 border border-gray-800 rounded-2xl p-4">
         <p className="text-sm font-medium text-gray-400 mb-3">Photo (optional — AI will estimate macros)</p>
@@ -393,13 +476,6 @@ export default function MealForm({ defaultType, libraryMeals, userId, initialMea
                 </button>
               )}
             </div>
-
-            {aiAssumptions && (
-              <div className="bg-blue-500/10 border border-blue-500/20 rounded-xl p-3 text-xs text-blue-300">
-                <p className="font-medium mb-1">AI Assumptions:</p>
-                <p>{aiAssumptions}</p>
-              </div>
-            )}
 
             <div className="flex gap-2">
               <button
@@ -434,8 +510,6 @@ export default function MealForm({ defaultType, libraryMeals, userId, initialMea
                 </button>
               </div>
             )}
-
-            {aiError && <p className="text-red-400 text-xs">{aiError}</p>}
           </div>
         ) : (
           <button
@@ -458,6 +532,15 @@ export default function MealForm({ defaultType, libraryMeals, userId, initialMea
           className="hidden"
         />
       </div>
+
+      {aiError && <p className="text-red-400 text-xs">{aiError}</p>}
+
+      {aiAssumptions && (
+        <div className="bg-blue-500/10 border border-blue-500/20 rounded-xl p-3 text-xs text-blue-300">
+          <p className="font-medium mb-1">AI Assumptions:</p>
+          <p className="whitespace-pre-line">{aiAssumptions}</p>
+        </div>
+      )}
 
       {initialMeal && (
         <div className="bg-gray-900 border border-gray-800 rounded-2xl p-4 space-y-3">

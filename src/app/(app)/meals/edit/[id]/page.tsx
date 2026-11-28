@@ -45,6 +45,7 @@ export default async function EditMealPage({ params }: { params: Promise<{ id: s
           carbs: meal.carbs,
           fat: meal.fat,
           notes: meal.notes,
+          logged_at: meal.logged_at,
         }}
       />
     </div>

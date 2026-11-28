@@ -1,7 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import Anthropic from '@anthropic-ai/sdk'
-
-const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
+import { generateText } from '@/lib/ai'
 
 export async function POST(req: NextRequest) {
   try {
@@ -37,32 +35,20 @@ Respond in this exact JSON format (no markdown, just JSON):
   "confidence": "high|medium|low"
 }`
 
-    const response = await anthropic.messages.create({
-      model: 'claude-sonnet-5-5',
-      max_tokens: 2048,
-      messages: [
+    const text = await generateText({
+      contents: [
         {
           role: 'user',
-          content: [
+          parts: [
             ...images.map((img) => ({
-              type: 'image' as const,
-              source: {
-                type: 'base64' as const,
-                media_type: (img.mimeType || 'image/jpeg') as 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp',
-                data: img.base64,
-              },
+              inlineData: { mimeType: img.mimeType || 'image/jpeg', data: img.base64 },
             })),
-            {
-              type: 'text' as const,
-              text: prompt,
-            },
+            { text: prompt },
           ],
         },
       ],
+      json: true,
     })
-
-    const textBlock = response.content.find((b) => b.type === 'text')
-    const text = textBlock && textBlock.type === 'text' ? textBlock.text : ''
 
     // Parse JSON from response
     const jsonMatch = text.match(/\{[\s\S]*\}/)
@@ -74,6 +60,6 @@ Respond in this exact JSON format (no markdown, just JSON):
     return NextResponse.json(data)
   } catch (error) {
     console.error('Analyze meal error:', error)
-    return NextResponse.json({ error: 'Failed to analyze meal photo' }, { status: 500 })
+    return NextResponse.json({ error: 'Failed to analyze meal' }, { status: 500 })
   }
 }

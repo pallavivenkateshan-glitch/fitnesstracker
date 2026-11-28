@@ -1,7 +1,5 @@
-import Anthropic from '@anthropic-ai/sdk'
+import { generateText } from '@/lib/ai'
 import type { ExtraExercise } from '@/lib/types'
-
-const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
 
 export interface ParsedStrength {
   squat?: { weight_kg: number | null; sets: number | null; reps: number | null }
@@ -43,14 +41,7 @@ Rules:
 
 export async function parseStrengthNotes(notes: string): Promise<ParsedStrength | null> {
   try {
-    const response = await anthropic.messages.create({
-      model: 'claude-sonnet-5-5',
-      max_tokens: 800,
-      messages: [{ role: 'user', content: buildPrompt(notes) }],
-    })
-
-    const textBlock = response.content.find((b) => b.type === 'text')
-    const text = textBlock?.type === 'text' ? textBlock.text : ''
+    const text = await generateText({ contents: buildPrompt(notes), json: true })
 
     // Strip markdown fences if present
     const raw = text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim()

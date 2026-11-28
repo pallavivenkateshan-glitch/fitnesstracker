@@ -1,9 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import Anthropic from '@anthropic-ai/sdk'
+import { generateText } from '@/lib/ai'
 import { createClient } from '@/lib/supabase/server'
 import { format, subDays, startOfDay, endOfDay } from 'date-fns'
-
-const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
 
 export async function POST(req: NextRequest) {
   try {
@@ -78,13 +76,8 @@ ${context}
 
 Write the insight in second person ("You..."). Do not use bullet points. Be conversational and specific, not generic.`
 
-    const response = await anthropic.messages.create({
-      model: 'claude-sonnet-5-5',
-      max_tokens: 300,
-      messages: [{ role: 'user', content: prompt }],
-    })
-
-    const insight = response.content[0].type === 'text' ? response.content[0].text.trim() : ''
+    const insight = await generateText({ contents: prompt })
+    if (!insight) throw new Error('Empty response from model')
 
     // Cache it
     await supabase

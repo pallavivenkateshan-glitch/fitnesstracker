@@ -4,7 +4,7 @@ A personal web dashboard that tracks daily nutrition (via meal photos + manual e
 
 ## Features
 
-- **Meal Logging** — Upload a photo and Claude AI estimates your macros automatically. Edit, confirm, and save.
+- **Meal Logging** — Describe a meal or upload a photo and Gemini estimates your macros. Edit, confirm, and save. Meals can be backdated.
 - **Meal Library** — Save recurring meals for quick re-use. Time-of-day detection surfaces the right meals (breakfast in the morning, dinner in the evening).
 - **Strava Integration** — Connect your Strava account and sync activities. Automatically parses strength data (Squat/Bench/Deadlift + accessories) from your activity notes.
 - **Strength Tracking** — Progressive overload charts for Squat, Bench, and Deadlift with PRs highlighted. Accessory work log.
@@ -16,7 +16,7 @@ A personal web dashboard that tracks daily nutrition (via meal photos + manual e
 
 - **Frontend**: Next.js 15 (App Router) + TypeScript + Tailwind CSS
 - **Database**: Supabase (PostgreSQL + Auth + Storage)
-- **AI**: Anthropic API — `claude-sonnet-5-5`
+- **AI**: Google Gemini API — `gemini-3.8-flash` (override with `GEMINI_MODEL`)
 - **Fitness API**: Strava API v3
 - **Hosting**: Vercel (frontend) + Supabase (database)
 - **Charts**: Recharts
@@ -27,7 +27,7 @@ A personal web dashboard that tracks daily nutrition (via meal photos + manual e
 
 - Node.js 18+ installed
 - A Supabase account (free at [supabase.com](https://supabase.com))
-- An Anthropic API key (at [console.anthropic.com](https://console.anthropic.com))
+- A Gemini API key (at [aistudio.google.com/apikey](https://aistudio.google.com/apikey))
 - A Strava API app (at [strava.com/settings/api](https://www.strava.com/settings/api))
 
 ### 2. Clone & Install
@@ -61,7 +61,7 @@ NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your_anon_key
 SUPABASE_SERVICE_ROLE_KEY=your_service_role_key
 
-ANTHROPIC_API_KEY=your_anthropic_key
+GEMINI_API_KEY=your_gemini_key
 
 STRAVA_CLIENT_ID=your_strava_client_id
 STRAVA_CLIENT_SECRET=your_strava_client_secret
@@ -108,6 +108,5 @@ You can write it naturally — the AI handles variations.
 |---|---|
 | Vercel | Free |
 | Supabase | Free (up to 500MB) |
-| Anthropic API (claude-sonnet-5-5) | ~$2–4/month |
-| **Total** | **~$2–4/month** |
+| Gemini API | Depends on tier and usage — see [pricing](https://ai.google.dev/gemini-api/docs/pricing) |
 # trigger deploy
