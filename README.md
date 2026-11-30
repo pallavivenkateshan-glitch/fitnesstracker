@@ -16,7 +16,7 @@ A personal web dashboard that tracks daily nutrition (via meal photos + manual e
 
 - **Frontend**: Next.js 15 (App Router) + TypeScript + Tailwind CSS
 - **Database**: Supabase (PostgreSQL + Auth + Storage)
-- **AI**: Google Gemini API — `gemini-3.8-flash` (override with `GEMINI_MODEL`)
+- **AI**: Google Gemini API (`gemini-3.8-flash`, override with `GEMINI_MODEL`) for meal analysis and strength-note parsing; Anthropic API (`claude-sonnet-5-5`) for chat and daily insights
 - **Fitness API**: Strava API v3
 - **Hosting**: Vercel (frontend) + Supabase (database)
 - **Charts**: Recharts
@@ -28,6 +28,7 @@ A personal web dashboard that tracks daily nutrition (via meal photos + manual e
 - Node.js 18+ installed
 - A Supabase account (free at [supabase.com](https://supabase.com))
 - A Gemini API key (at [aistudio.google.com/apikey](https://aistudio.google.com/apikey))
+- An Anthropic API key (at [console.anthropic.com](https://console.anthropic.com))
 - A Strava API app (at [strava.com/settings/api](https://www.strava.com/settings/api))
 
 ### 2. Clone & Install
@@ -62,6 +63,7 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=your_anon_key
 SUPABASE_SERVICE_ROLE_KEY=your_service_role_key
 
 GEMINI_API_KEY=your_gemini_key
+ANTHROPIC_API_KEY=your_anthropic_key
 
 STRAVA_CLIENT_ID=your_strava_client_id
 STRAVA_CLIENT_SECRET=your_strava_client_secret
@@ -109,4 +111,5 @@ You can write it naturally — the AI handles variations.
 | Vercel | Free |
 | Supabase | Free (up to 500MB) |
 | Gemini API | Depends on tier and usage — see [pricing](https://ai.google.dev/gemini-api/docs/pricing) |
+| Anthropic API (`claude-sonnet-5-5`) | Depends on usage |
 # trigger deploy

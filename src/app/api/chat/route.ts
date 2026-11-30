@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { generateText } from '@/lib/ai'
+import { generateClaudeText } from '@/lib/claude'
 import { createClient } from '@/lib/supabase/server'
 import { subDays, format } from 'date-fns'
 
@@ -41,16 +41,17 @@ USER DATA:
 ${contextData}`
 
     const history: { role: string; content: string }[] = messages.slice(-20)
-    // Gemini expects the conversation to open with a user turn
+    // The conversation should open with a user turn
     while (history.length && history[0].role !== 'user') history.shift()
 
-    const reply = await generateText({
+    const reply = await generateClaudeText({
       system: systemPrompt,
-      contents: history.map((m) => ({
-        role: m.role === 'assistant' ? 'model' : 'user',
-        parts: [{ text: m.content }],
+      messages: history.map((m) => ({
+        role: m.role === 'assistant' ? 'assistant' : 'user',
+        content: m.content,
       })),
     })
+    if (!reply) throw new Error('Empty response from model')
 
     const lastUser = messages[messages.length - 1]
     if (reply && lastUser?.role === 'user') {

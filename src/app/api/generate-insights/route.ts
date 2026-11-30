@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { generateText } from '@/lib/ai'
+import { generateClaudeText } from '@/lib/claude'
 import { createClient } from '@/lib/supabase/server'
 import { format, subDays, startOfDay, endOfDay } from 'date-fns'
 
@@ -76,7 +76,7 @@ ${context}
 
 Write the insight in second person ("You..."). Do not use bullet points. Be conversational and specific, not generic.`
 
-    const insight = await generateText({ contents: prompt })
+    const insight = await generateClaudeText({ messages: [{ role: 'user', content: prompt }] })
     if (!insight) throw new Error('Empty response from model')
 
     // Cache it
