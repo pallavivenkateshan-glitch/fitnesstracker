@@ -39,20 +39,17 @@ Rules:
 - If no strength data found at all, return null`
 }
 
-export async function parseStrengthNotes(notes: string): Promise<ParsedStrength | null> {
-  try {
-    const text = await generateText({ contents: buildPrompt(notes), json: true })
+// Returns null when the notes hold no strength data, and throws when parsing fails,
+// so callers can tell the two apart
+export async function parseStrengthNotes(notes: string, deadline?: number): Promise<ParsedStrength | null> {
+  const text = await generateText({ contents: buildPrompt(notes), json: true, deadline })
 
-    // Strip markdown fences if present
-    const raw = text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim()
-    if (!raw || raw === 'null') return null
+  // Strip markdown fences if present
+  const raw = text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim()
+  if (raw === 'null') return null
 
-    const jsonMatch = raw.match(/\{[\s\S]*\}/)
-    if (!jsonMatch) return null
+  const jsonMatch = raw.match(/\{[\s\S]*\}/)
+  if (!jsonMatch) throw new Error('Could not parse AI response')
 
-    return JSON.parse(jsonMatch[0])
-  } catch (e) {
-    console.error('Parse strength error:', e)
-    return null
-  }
+  return JSON.parse(jsonMatch[0])
 }

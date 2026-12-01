@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { generateText } from '@/lib/ai'
+import { AIUnavailableError, generateText } from '@/lib/ai'
+
+// Must stay above the total Gemini time limit in lib/ai.ts
+export const maxDuration = 60
 
 export async function POST(req: NextRequest) {
   try {
@@ -60,6 +63,12 @@ Respond in this exact JSON format (no markdown, just JSON):
     return NextResponse.json(data)
   } catch (error) {
     console.error('Analyze meal error:', error)
+    if (error instanceof AIUnavailableError) {
+      return NextResponse.json(
+        { error: `${error.message} Try again in a few minutes, or enter the values yourself.` },
+        { status: error.status }
+      )
+    }
     return NextResponse.json({ error: 'Failed to analyze meal' }, { status: 500 })
   }
 }

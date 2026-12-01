@@ -2,6 +2,13 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { parseStrengthNotes } from '@/lib/parseStrength'
 
+export const maxDuration = 60
+
+// Limits on time spent waiting for Gemini, so a slow model cannot stall the whole sync
+const PARSE_BUDGET_MS = 40_000
+// Latest point, measured from the start of the request, at which parsing may still be running
+const REQUEST_PARSE_CUTOFF_MS = 52_000
+
 async function refreshStravaToken(refreshToken: string) {
   const res = await fetch('https://www.strava.com/oauth/token', {
     method: 'POST',
@@ -30,12 +37,13 @@ async function parseAndSaveStrength(
   userId: string,
   activityId: string,
   loggedAt: string,
+  deadline: number,
   existingLogId?: string
-): Promise<boolean> {
+): Promise<'saved' | 'none' | 'failed'> {
   try {
-    const strengthData = await parseStrengthNotes(notes)
+    const strengthData = await parseStrengthNotes(notes, deadline)
 
-    if (!strengthData) return false
+    if (!strengthData) return 'none'
 
     const hasStrengthData =
       strengthData.squat?.weight_kg ||
@@ -43,7 +51,7 @@ async function parseAndSaveStrength(
       strengthData.deadlift?.weight_kg ||
       (strengthData.extras?.length ?? 0) > 0
 
-    if (!hasStrengthData) return false
+    if (!hasStrengthData) return 'none'
 
     const row = {
       user_id: userId,
@@ -61,19 +69,32 @@ async function parseAndSaveStrength(
       logged_at: loggedAt,
     }
 
-    if (existingLogId) {
-      await supabase.from('strength_logs').update(row).eq('id', existingLogId)
-    } else {
-      await supabase.from('strength_logs').insert(row)
-    }
-    return true
+    // Supabase reports failures in the result instead of throwing
+    const { error } = existingLogId
+      ? await supabase.from('strength_logs').update(row).eq('id', existingLogId)
+      : await supabase.from('strength_logs').insert(row)
+    if (error) throw error
+
+    return 'saved'
   } catch (e) {
     console.error('Strength parse error for activity', activityId, e)
-    return false
+    return 'failed'
   }
 }
 
+interface ParseJob {
+  activityId: string
+  notes: string
+  loggedAt: string
+  existingLogId?: string
+  // Set when the notes are new or edited. They are saved only after parsing succeeds,
+  // so a failed attempt still looks changed on the next sync and gets retried.
+  notesChanged: boolean
+  isNewActivity: boolean
+}
+
 export async function POST() {
+  const requestStart = Date.now()
   try {
     const supabase = await createClient()
     const { data: { user } } = await supabase.auth.getUser()
@@ -121,6 +142,8 @@ export async function POST() {
     let synced = 0    // new activities inserted
     let updated = 0   // existing activities updated with notes
     let parsed = 0    // strength logs created
+    let failed = 0    // notes that could not be parsed or saved
+    const jobs: ParseJob[] = []
 
     for (const activity of stravaActivities) {
       // Check if already imported
@@ -145,39 +168,29 @@ export async function POST() {
         // ── UPDATE PATH: existing activity ──
         const notesToUse = notes || existing.notes_raw || ''
 
-        // Update notes_raw if we now have better notes (private_note > old value)
-        if (notes && existing.notes_raw !== notes) {
-          await supabase
-            .from('activities')
-            .update({ notes_raw: notes })
-            .eq('id', existing.id)
-          updated++
-        }
-
         // Parse strength if there's no log yet, or re-parse an existing log when the notes
         // changed or it was saved before exercise categories/durations were captured
         if (notesToUse) {
+          const notesChanged = !!notes && existing.notes_raw !== notes
           const { data: existingStrength } = await supabase
             .from('strength_logs')
             .select('id, extras')
             .eq('activity_id', existing.id)
             .maybeSingle()
 
-          const notesChanged = !!notes && existing.notes_raw !== notes
           const legacyExtras =
             Array.isArray(existingStrength?.extras) &&
             existingStrength.extras.some((e: { category?: string }) => !e.category)
 
           if (!existingStrength || notesChanged || legacyExtras) {
-            const didParse = await parseAndSaveStrength(
-              supabase,
-              notesToUse,
-              user.id,
-              existing.id,
-              activity.start_date,
-              existingStrength?.id
-            )
-            if (didParse) parsed++
+            jobs.push({
+              activityId: existing.id,
+              notes: notesToUse,
+              loggedAt: activity.start_date,
+              existingLogId: existingStrength?.id,
+              notesChanged,
+              isNewActivity: false,
+            })
           }
         }
         continue
@@ -196,7 +209,7 @@ export async function POST() {
           heart_rate_avg: activity.average_heartrate,
           elevation: activity.total_elevation_gain,
           pace: activity.average_speed,
-          notes_raw: notes,
+          notes_raw: '', // saved after parsing succeeds
           logged_at: activity.start_date,
         })
         .select()
@@ -206,14 +219,49 @@ export async function POST() {
         synced++
 
         if (notes) {
-          const didParse = await parseAndSaveStrength(
-            supabase,
+          jobs.push({
+            activityId: inserted.id,
             notes,
-            user.id,
-            inserted.id,
-            activity.start_date
-          )
-          if (didParse) parsed++
+            loggedAt: activity.start_date,
+            notesChanged: true,
+            isNewActivity: true,
+          })
+        }
+      }
+    }
+
+    // New and edited notes go first, so re-checks of unchanged notes cannot use up the time limit
+    jobs.sort((a, b) => Number(b.notesChanged) - Number(a.notesChanged))
+    const deadline = Math.min(Date.now() + PARSE_BUDGET_MS, requestStart + REQUEST_PARSE_CUTOFF_MS)
+
+    for (const job of jobs) {
+      // Once the time limit passes, remaining jobs fail immediately and wait for the next sync
+      const outcome = await parseAndSaveStrength(
+        supabase,
+        job.notes,
+        user.id,
+        job.activityId,
+        job.loggedAt,
+        deadline,
+        job.existingLogId
+      )
+
+      if (outcome === 'failed') {
+        failed++
+        continue
+      }
+      if (outcome === 'saved') parsed++
+
+      if (job.notesChanged) {
+        const { error } = await supabase
+          .from('activities')
+          .update({ notes_raw: job.notes })
+          .eq('id', job.activityId)
+        if (error) {
+          console.error('Failed to save notes for activity', job.activityId, error)
+          failed++
+        } else if (!job.isNewActivity) {
+          updated++
         }
       }
     }
@@ -222,7 +270,8 @@ export async function POST() {
       synced,
       updated,
       parsed,
-      message: `Synced ${synced} new activities, updated ${updated} with notes, parsed ${parsed} strength logs`,
+      failed,
+      message: `Synced ${synced} new activities, updated ${updated} with notes, parsed ${parsed} strength logs, ${failed} failed`,
     })
   } catch (error) {
     console.error('Strava sync error:', error)

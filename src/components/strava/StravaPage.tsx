@@ -1,5 +1,6 @@
 'use client'
 
+import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { format, parseISO } from 'date-fns'
 import {
@@ -57,8 +58,9 @@ export default function StravaPage({
   justConnected?: boolean
   errorParam?: string
 }) {
+  const router = useRouter()
   const [syncing, setSyncing] = useState(false)
-  const [syncResult, setSyncResult] = useState<{ synced?: number; parsed?: number; error?: string } | null>(null)
+  const [syncResult, setSyncResult] = useState<{ synced?: number; parsed?: number; failed?: number; error?: string } | null>(null)
 
   async function handleSync() {
     setSyncing(true)
@@ -67,7 +69,10 @@ export default function StravaPage({
       const res = await fetch('/api/strava/sync', { method: 'POST' })
       const data = await res.json()
       setSyncResult(data)
-      if (data.synced > 0) {
+      if (data.failed > 0) {
+        // Refresh the data without a full reload, so the warning stays on screen
+        router.refresh()
+      } else if (data.synced > 0) {
         window.location.reload()
       }
     } catch {
@@ -139,6 +144,12 @@ export default function StravaPage({
               ? syncResult.error
               : `✓ Synced ${syncResult.synced} new ${syncResult.synced === 1 ? 'activity' : 'activities'}${syncResult.parsed ? `, parsed ${syncResult.parsed} strength logs` : ''}${syncResult.synced === 0 ? ' — already up to date' : ''}`}
           </div>
+        )}
+        {!!syncResult?.failed && (
+          <p role="alert" className="mt-2 text-sm text-amber-400">
+            Couldn&apos;t process strength notes for {syncResult.failed} {syncResult.failed === 1 ? 'activity' : 'activities'}. Any
+            earlier strength entry for these may be out of date. Sync again in a few minutes to retry.
+          </p>
         )}
       </div>
 

@@ -16,7 +16,7 @@ A personal web dashboard that tracks daily nutrition (via meal photos + manual e
 
 - **Frontend**: Next.js 15 (App Router) + TypeScript + Tailwind CSS
 - **Database**: Supabase (PostgreSQL + Auth + Storage)
-- **AI**: Google Gemini API (`gemini-3.8-flash`, override with `GEMINI_MODEL`) for meal analysis and strength-note parsing; Anthropic API (`claude-sonnet-5-5`) for chat and daily insights
+- **AI**: Google Gemini API (`gemini-3.6-flash` with `gemini-3.8-flash` as backup; override with `GEMINI_MODEL` and `GEMINI_BACKUP_MODEL`) for meal analysis and strength-note parsing; Anthropic API (`claude-sonnet-5-5`) for chat and daily insights
 - **Fitness API**: Strava API v3
 - **Hosting**: Vercel (frontend) + Supabase (database)
 - **Charts**: Recharts
