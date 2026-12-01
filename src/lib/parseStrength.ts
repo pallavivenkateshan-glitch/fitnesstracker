@@ -1,7 +1,5 @@
-import Anthropic from '@anthropic-ai/sdk'
+import { generateText } from '@/lib/ai'
 import type { ExtraExercise } from '@/lib/types'
-
-const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
 
 export interface ParsedStrength {
   squat?: { weight_kg: number | null; sets: number | null; reps: number | null }
@@ -41,27 +39,17 @@ Rules:
 - If no strength data found at all, return null`
 }
 
-export async function parseStrengthNotes(notes: string): Promise<ParsedStrength | null> {
-  try {
-    const response = await anthropic.messages.create({
-      model: 'claude-sonnet-5-5',
-      max_tokens: 800,
-      messages: [{ role: 'user', content: buildPrompt(notes) }],
-    })
+// Returns null when the notes hold no strength data, and throws when parsing fails,
+// so callers can tell the two apart
+export async function parseStrengthNotes(notes: string, deadline?: number): Promise<ParsedStrength | null> {
+  const text = await generateText({ contents: buildPrompt(notes), json: true, deadline })
 
-    const textBlock = response.content.find((b) => b.type === 'text')
-    const text = textBlock?.type === 'text' ? textBlock.text : ''
+  // Strip markdown fences if present
+  const raw = text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim()
+  if (raw === 'null') return null
 
-    // Strip markdown fences if present
-    const raw = text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim()
-    if (!raw || raw === 'null') return null
+  const jsonMatch = raw.match(/\{[\s\S]*\}/)
+  if (!jsonMatch) throw new Error('Could not parse AI response')
 
-    const jsonMatch = raw.match(/\{[\s\S]*\}/)
-    if (!jsonMatch) return null
-
-    return JSON.parse(jsonMatch[0])
-  } catch (e) {
-    console.error('Parse strength error:', e)
-    return null
-  }
+  return JSON.parse(jsonMatch[0])
 }

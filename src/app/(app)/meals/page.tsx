@@ -17,13 +17,13 @@ export default async function MealsPage() {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return null
 
-  // Fetch last 7 days of meals
-  const weekAgo = subDays(new Date(), 6)
+  // Fetch last 30 days of meals, so backdated entries stay visible
+  const historyStart = subDays(new Date(), 29)
   const { data: meals } = await supabase
     .from('meals')
     .select('*')
     .eq('user_id', user.id)
-    .gte('logged_at', startOfDay(weekAgo).toISOString())
+    .gte('logged_at', startOfDay(historyStart).toISOString())
     .lte('logged_at', endOfDay(new Date()).toISOString())
     .order('logged_at', { ascending: false })
 

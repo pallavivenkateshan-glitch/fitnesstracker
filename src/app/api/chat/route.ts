@@ -1,9 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import Anthropic from '@anthropic-ai/sdk'
+import { generateClaudeText } from '@/lib/claude'
 import { createClient } from '@/lib/supabase/server'
 import { subDays, format } from 'date-fns'
-
-const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
 
 export async function POST(req: NextRequest) {
   try {
@@ -42,18 +40,18 @@ ${(weightRes.data ?? []).map(w => `${format(new Date(w.logged_at), 'MMM d')}: ${
 USER DATA:
 ${contextData}`
 
-    const response = await anthropic.messages.create({
-      model: 'claude-sonnet-5-5',
-      max_tokens: 4096,
+    const history: { role: string; content: string }[] = messages.slice(-20)
+    // The conversation should open with a user turn
+    while (history.length && history[0].role !== 'user') history.shift()
+
+    const reply = await generateClaudeText({
       system: systemPrompt,
-      messages: messages.slice(-20).map((m: { role: string; content: string }) => ({
-        role: m.role,
+      messages: history.map((m) => ({
+        role: m.role === 'assistant' ? 'assistant' : 'user',
         content: m.content,
       })),
     })
-
-    const textBlock = response.content.find((b) => b.type === 'text')
-    const reply = textBlock && textBlock.type === 'text' ? textBlock.text : ''
+    if (!reply) throw new Error('Empty response from model')
 
     const lastUser = messages[messages.length - 1]
     if (reply && lastUser?.role === 'user') {
