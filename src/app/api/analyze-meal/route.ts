@@ -1,8 +1,42 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { AIUnavailableError, generateText } from '@/lib/ai'
+import { generateClaudeText } from '@/lib/claude'
 
-// Must stay above the total Gemini time limit in lib/ai.ts
 export const maxDuration = 60
+
+// Together these must stay below maxDuration
+const GEMINI_BUDGET_MS = 33_000
+const CLAUDE_TIMEOUT_MS = 20_000
+
+// The image formats Claude accepts
+const CLAUDE_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'] as const
+
+function parseMeal(text: string) {
+  const jsonMatch = text.match(/\{[\s\S]*\}/)
+  if (!jsonMatch) throw new Error('Could not parse AI response')
+  return JSON.parse(jsonMatch[0])
+}
+
+async function analyzeWithClaude(prompt: string, images: { base64: string; mimeType: string }[]) {
+  const imageBlocks = images.map((img) => {
+    const mediaType = CLAUDE_IMAGE_TYPES.find((type) => type === (img.mimeType || 'image/jpeg'))
+    if (!mediaType) throw new Error(`Claude cannot read ${img.mimeType} images`)
+    return {
+      type: 'image' as const,
+      source: { type: 'base64' as const, media_type: mediaType, data: img.base64 },
+    }
+  })
+
+  const text = await generateClaudeText({
+    messages: [{ role: 'user', content: [...imageBlocks, { type: 'text', text: prompt }] }],
+    effort: 'low',
+    timeoutMs: CLAUDE_TIMEOUT_MS,
+  })
+
+  const data = parseMeal(text)
+  // Shown with the assumptions, so it is clear when the backup produced the estimate
+  return { ...data, assumptions: `${data.assumptions ?? ''} (Estimated by Claude because Gemini was unavailable.)`.trim() }
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -38,29 +72,36 @@ Respond in this exact JSON format (no markdown, just JSON):
   "confidence": "high|medium|low"
 }`
 
-    const text = await generateText({
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            ...images.map((img) => ({
-              inlineData: { mimeType: img.mimeType || 'image/jpeg', data: img.base64 },
-            })),
-            { text: prompt },
-          ],
-        },
-      ],
-      json: true,
-    })
+    let text: string
+    try {
+      text = await generateText({
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              ...images.map((img) => ({
+                inlineData: { mimeType: img.mimeType || 'image/jpeg', data: img.base64 },
+              })),
+              { text: prompt },
+            ],
+          },
+        ],
+        json: true,
+        deadline: Date.now() + GEMINI_BUDGET_MS,
+      })
+    } catch (error) {
+      if (!(error instanceof AIUnavailableError)) throw error
 
-    // Parse JSON from response
-    const jsonMatch = text.match(/\{[\s\S]*\}/)
-    if (!jsonMatch) {
-      return NextResponse.json({ error: 'Could not parse AI response' }, { status: 500 })
+      console.error('Gemini unavailable, trying Claude:', error.message)
+      try {
+        return NextResponse.json(await analyzeWithClaude(prompt, images))
+      } catch (claudeError) {
+        console.error('Claude backup failed:', claudeError)
+        throw error // report the original Gemini problem
+      }
     }
 
-    const data = JSON.parse(jsonMatch[0])
-    return NextResponse.json(data)
+    return NextResponse.json(parseMeal(text))
   } catch (error) {
     console.error('Analyze meal error:', error)
     if (error instanceof AIUnavailableError) {
